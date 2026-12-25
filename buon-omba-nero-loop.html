@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Buon-Omba Games — Intro (libro, sfondo nero)</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  html,body{margin:0;height:100%;background:#07051a;overflow:hidden}
+  body{display:flex;align-items:center;justify-content:center;font-family:monospace}
+  canvas{image-rendering:pixelated;image-rendering:crisp-edges;display:block}
+  #ui{position:fixed;right:12px;bottom:12px;display:flex;gap:8px}
+  button{font:bold 14px monospace;color:#fff0a0;background:#2a1d58;border:3px solid #141020;
+    box-shadow:inset -3px -3px 0 #141020,inset 3px 3px 0 #6a5fbf;padding:8px 12px;cursor:pointer}
+  button:active{box-shadow:inset 3px 3px 0 #141020,inset -3px -3px 0 #6a5fbf}
+</style>
+</head>
+<body>
+<canvas id="c" width="320" height="180"></canvas>
+<div id="ui"><button id="snd">♪ AUDIO: OFF</button><button id="rep">↻ REPLAY</button></div>
+<script>
+'use strict';
+// ---------- Setup: risoluzione interna 320x180, scalata a multipli interi ----------
+const W = 320, H = 180, G = 104;            // G = linea (invisibile) dei piedi: personaggio centrato in verticale
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+ctx.imageSmoothingEnabled = false;
+function fit() {
+  const s = Math.max(1, Math.floor(Math.min(innerWidth / W, innerHeight / H)));
+  cv.style.width = W * s + 'px'; cv.style.height = H * s + 'px';
+}
+addEventListener('resize', fit); fit();
+
+const BAYER = [0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5].map(v => (v + 0.5) / 16);
+const rgbC = {};
+const rgb = h => rgbC[h] || (rgbC[h] = [parseInt(h.slice(1,3),16), parseInt(h.slice(3,5),16), parseInt(h.slice(5,7),16)]);
+const OUT = '#141020';
+
+// ---------- Sfondo pre-renderizzato ----------
+const bg = document.createElement('canvas'); bg.width = W; bg.height = H;
+const STARS = [];
+(function buildBg() {
+  const b = bg.getContext('2d'), id = b.createImageData(W, H), d = id.data;
+  const put = (x, y, h) => { if (x<0||y<0||x>=W||y>=H) return; const c = rgb(h), i = (y*W+x)*4; d[i]=c[0]; d[i+1]=c[1]; d[i+2]=c[2]; d[i+3]=255; };
+  let s = 7; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  // cielo al tramonto con bande in dithering
+  const sky = ['#0e0b26','#161033','#211645','#2f1b57','#45226a','#622a72','#863470','#ad4266','#d25a5a','#ee8050'];
+  for (let y = 0; y < G; y++) {
+    const f = y / (G - 1) * (sky.length - 1), i = Math.floor(f), fr = f - i;
+    for (let x = 0; x < W; x++) put(x, y, sky[Math.min(sky.length-1, fr > BAYER[(y&3)*4+(x&3)] ? i+1 : i)]);
+  }
+  // stelle
+  for (let i = 0; i < 80; i++) { const x = rnd()*W|0, y = rnd()*80|0; put(x, y, rnd() < 0.25 ? '#ffffff' : '#9890d0'); }
+  for (let i = 0; i < 8; i++) STARS.push([10 + rnd()*300|0, 6 + rnd()*60|0, rnd()*6]);
+  // luna
+  const mx = 262, my = 32, mr = 11;
+  for (let y = -mr; y <= mr; y++) for (let x = -mr; x <= mr; x++) {
+    const dd = Math.sqrt(x*x + y*y); if (dd > mr) continue;
+    let c = dd > mr - 1 ? '#b8b0d8' : (x + y > 6 + BAYER[((y+mr)&3)*4+((x+mr)&3)]*4 ? '#d8d0c8' : '#f6eedc');
+    put(mx+x, my+y, c);
+  }
+  [[-4,-3,2],[3,2,3],[-2,5,1],[5,-5,1]].forEach(([cx,cy,r]) => {
+    for (let y=-r;y<=r;y++) for (let x=-r;x<=r;x++) if (x*x+y*y<=r*r) put(mx+cx+x, my+cy+y, '#c8c0b4');
+  });
+  // montagne lontane
+  for (let x = 0; x < W; x++) {
+    const h = 40 + 14*Math.sin(x*0.021+1) + 8*Math.sin(x*0.057+2) + 4*Math.sin(x*0.13);
+    const top = Math.round(G - h);
+    for (let y = top; y < G; y++) put(x, y, y === top ? '#7a5aa0' : (y < top + 3 && (x+y)%2) ? '#5a3e82' : '#3c2a64');
+  }
+  // colline vicine
+  for (let x = 0; x < W; x++) {
+    const h = 18 + 7*Math.sin(x*0.035+4) + 4*Math.sin(x*0.09+1);
+    const top = Math.round(G - h);
+    for (let y = top; y < G; y++) put(x, y, y === top ? '#4a3c80' : (y === top+1 && x%2) ? '#352a60' : '#221a42');
+  }
+  // terreno: erba + mattoni di terra
+  for (let y = G; y < H; y++) for (let x = 0; x < W; x++) {
+    const ry = y - G; let c;
+    if (ry === 0) c = '#a8f878';
+    else if (ry <= 2) c = '#5ac84a';
+    else if (ry === 3) c = '#2e8a3a';
+    else if (ry === 4) c = (x % 3 === 0) ? '#2e8a3a' : '#3e2018';
+    else {
+      const row = Math.floor((ry - 5) / 10), ty = (ry - 5) % 10, tx = (x + (row % 2) * 8) % 16;
+      if (ty === 0 || tx === 0) c = '#3e2018';
+      else if (ty === 1 || tx === 1) c = '#8a5238';
+      else c = rnd() < 0.05 ? '#4e2a1e' : '#6a3a2a';
+    }
+    put(x, y, c);
+  }
+  // ciuffi d'erba
+  for (let x = 4; x < W; x += 9 + (rnd()*14|0)) { put(x, G-1, '#5ac84a'); put(x+1, G-2, '#a8f878'); put(x+2, G-1, '#5ac84a'); }
+  b.putImageData(id, 0, 0);
+})();
+
+// ---------- Sprite del Buon-Omba (48x48, disegnato pixel per pixel) ----------
+const SB = 48, spr = document.createElement('canvas'); spr.width = spr.height = SB;
+const sctx = spr.getContext('2d'), simg = sctx.createImageData(SB, SB), sd = simg.data;
+function P(x, y, h) { if (x<0||y<0||x>=SB||y>=SB) return; const c = rgb(h), i = (y*SB+x)*4; sd[i]=c[0]; sd[i+1]=c[1]; sd[i+2]=c[2]; sd[i+3]=255; }
+const RAMP = {
+  n: ['#4a1438','#82285e','#c2438a','#f070b0','#ffc0e0'],   // rosa
+  r: ['#4a0c18','#7c1428','#b82838','#e85858','#ffb0b0'],   // lampeggio rosso
+  w: ['#c8c8dc','#dcdcec','#ececf8','#ffffff','#ffffff'],   // lampeggio bianco
+};
+const GOLD = ['#6a3c10','#b07020','#f0b840','#fff0a0'];
+const SHOE = [' OOOOO ','OLLLLMO','OMMMMDO','OSSSSSO',' OOOOO '];
+const SHOE_C = { O: OUT, L: '#ff9a40', M: '#e05a20', D: '#a03010', S: '#f4ecd8' };
+function shoe(x, y) { for (let j=0;j<5;j++) for (let i=0;i<7;i++) { const ch = SHOE[j][i]; if (ch !== ' ') P(x+i, y+j, SHOE_C[ch]); } }
+const WALK = [[-7,0,3,0],[-4,-2,0,0],[3,0,-7,0],[0,0,-4,-2]];
+const FUSE = [[0,-17],[0,-18],[1,-19],[1,-20],[2,-21]];          // miccia corta
+
+function eye(x0, y0, w, h, pupX, o) {
+  if (o.blink) { for (let i = 0; i < w; i++) P(x0+i, y0+(h>>1), OUT); return; }
+  for (let j=-1;j<=h;j++) for (let i=-1;i<=w;i++) {
+    if ((i===-1||i===w) && (j===-1||j===h)) continue;
+    P(x0+i, y0+j, (i===-1||i===w||j===-1||j===h) ? OUT : '#ffffff');
+  }
+  if (w >= 3) { P(x0,y0,OUT); P(x0+w-1,y0,OUT); P(x0,y0+h-1,OUT); P(x0+w-1,y0+h-1,OUT); }
+  if (o.spiral) {
+    const ex = x0 + (w-1)/2, ey = y0 + (h-1)/2;
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+      const dx = x0+i-ex, dy = y0+j-ey, rr = Math.hypot(dx, dy);
+      if (Math.sin(Math.atan2(dy, dx) + rr*2.4 - o.t*12) > 0.1) P(x0+i, y0+j, '#a020d0');
+    }
+  } else if (o.scared) { const px = x0 + Math.min(w-1, pupX); P(px, y0+2, OUT); }
+  else {
+    const pw = Math.min(2, w - pupX), j0 = o.look === 'down' ? 2 : 1;
+    for (let j = j0; j <= j0+2 && j < h; j++) for (let i = 0; i < pw; i++) P(x0+pupX+i, y0+j, OUT);
+    P(x0+pupX, y0+j0, '#ffffff');
+  }
+}
+function brow(x0, y, w, up) { for (let i = 0; i < w; i++) P(x0+i, y - up, OUT); }
+
+const TEAL = ['#14485a','#2a8a9a','#5ac8d0'];
+const PAGE = '#f4ecd8', INK = '#8a8098';
+function mitten(x, y) {
+  const M = [' OO ','OLLO','OLDO',' OO '], C = { O: OUT, L: '#ffd8ea', D: '#e8a0c0' };
+  for (let j=0;j<4;j++) for (let i=0;i<4;i++) if (M[j][i] !== ' ') P(x+i, y+j, C[M[j][i]]);
+}
+let bookPt = [0, 0];
+function bookSide(cx, cy, o) {                 // libro tenuto davanti al viso, di profilo
+  const x0 = cx+10, y0 = cy-8;
+  const page = o.glow ? (Math.floor(o.t*14) % 2 ? '#ffffff' : '#c8fff4') : PAGE;
+  for (let y = y0; y <= y0+13; y++) for (let x = x0; x <= x0+6; x++) {
+    if (x === x0 || x === x0+6 || y === y0 || y === y0+13) { P(x, y, OUT); continue; }
+    if (x === x0+1) { P(x, y, page); continue; }
+    if (x === x0+2) { P(x, y, TEAL[0]); continue; }
+    let c = x === x0+5 ? TEAL[2] : TEAL[1];
+    if (y === y0+4 || y === y0+5) c = x === x0+5 ? GOLD[3] : GOLD[2];
+    if (o.flash === 'w') c = '#ffffff';
+    P(x, y, c);
+  }
+  if (o.flip >= 0) {                            // pagina che si gira
+    const th = -Math.PI*0.08 - Math.PI*0.84*o.flip;
+    for (let r = 1; r <= 7; r++) P(Math.round(x0+1 + Math.cos(th)*r), Math.round(y0 + Math.sin(th)*r), r === 7 ? OUT : '#ffffff');
+  }
+  mitten(cx+8, cy+2);
+  bookPt = [x0+1, y0+5];
+}
+function bookFront(cx, cy, o) {                // libro aperto rivolto allo spettatore
+  const x0 = cx-10, x1 = cx+9, y0 = cy+3, y1 = cy+11;
+  const pcx = (cx+1 + x1-2) / 2, pcy = (y0+1 + y1-2) / 2;
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+    if (x === x0 || x === x1 || y === y0 || y === y1) { P(x, y, OUT); continue; }
+    if (x === x0+1 || x === x1-1 || y === y1-1) { P(x, y, o.flash === 'w' ? '#ffffff' : TEAL[1]); continue; }
+    if (x === cx-1 || x === cx) { P(x, y, TEAL[0]); continue; }
+    if (x < cx) {                               // pagina sinistra: righe di "testo"
+      const line = (y - y0) % 2 === 0 && x > x0+2 && x < cx-2 && (x*7 + y*3) % 5 !== 0;
+      P(x, y, line ? INK : PAGE); continue;
+    }
+    const dx = x - pcx, dy = y - pcy, rr = Math.hypot(dx, dy);   // pagina destra: spirale ipnotica
+    P(x, y, rr < 0.8 ? '#ffffff' : Math.sin(Math.atan2(dy, dx) - rr*1.9 + o.t*9) > 0 ? '#b030e0' : '#fff0ff');
+  }
+  mitten(x0-2, cy+5); mitten(x1-1, cy+5);
+  bookPt = [Math.round(pcx), Math.round(pcy)];
+}
+function renderBomb(o) {
+  sd.fill(0);
+  const cx = 24, cy = 27 + (o.bob || 0), r = 12, ramp = RAMP[o.flash || 'n'];
+  // scarpe
+  if (o.view === 'front') { shoe(15, 36); shoe(26, 36); }
+  else { const w = o.step < 0 ? [-6,0,2,0] : WALK[o.step]; shoe(21+w[2], 36+w[3]); shoe(21+w[0], 36+w[1]); }
+  // corpo sferico con ombreggiatura a 5 toni + dithering ordinato
+  for (let y = cy-r; y < cy+r; y++) for (let x = cx-r; x < cx+r; x++) {
+    const dx = x+0.5-cx, dy = y+0.5-cy, d2 = dx*dx + dy*dy;
+    if (d2 > r*r) continue;
+    if (d2 > (r-1.1)*(r-1.1)) { P(x, y, OUT); continue; }
+    const nx = dx/r, ny = dy/r, nz = Math.sqrt(Math.max(0, 1-nx*nx-ny*ny));
+    const v0 = -0.45*nx - 0.55*ny + 0.70*nz;
+    const v = v0 + (BAYER[(y&3)*4+(x&3)] - 0.5) * 0.16;
+    let k = v > 0.93 ? 4 : v > 0.72 ? 3 : v > 0.42 ? 2 : v > 0.12 ? 1 : 0;
+    if (v0 < -0.15 && d2 > (r-2.6)*(r-2.6)) k = 2;            // luce di contorno
+    P(x, y, ramp[k]);
+  }
+  // riflesso
+  if (o.flash !== 'w') { P(cx-10, cy-4, '#ffffff'); P(cx-10, cy-3, '#ffffff'); P(cx-9, cy-5, '#ffffff'); }
+  // faccia
+  if (o.view === 'front') {
+    eye(cx-7, cy-7, 5, 5, 2, o); eye(cx+2, cy-7, 5, 5, 1, o);
+    const up = o.scared ? 1 : 0;
+    brow(cx-6, cy-10, 3, up); brow(cx+3, cy-10, 3, up);
+    P(cx-8, cy-1, '#ff3a78'); P(cx-7, cy-1, '#ff3a78'); P(cx+6, cy-1, '#ff3a78'); P(cx+7, cy-1, '#ff3a78');
+    if (o.spiral) { [[-3,1],[-2,0],[-1,1],[0,0],[1,1],[2,0]].forEach(([a,b]) => P(cx+a, cy+b, OUT)); }
+    else if (o.scared) { [[-1,0],[0,0],[-2,1],[1,1],[-1,2],[0,2]].forEach(([a,b]) => P(cx+a, cy+b, OUT)); P(cx-1, cy+1, '#c02040'); P(cx, cy+1, '#c02040'); }
+    else { P(cx-2, cy, OUT); P(cx-1, cy+1, OUT); P(cx, cy+1, OUT); P(cx+1, cy, OUT); }
+  } else {
+    eye(cx+1, cy-7, 4, 5, 2, o); eye(cx+7, cy-7, 2, 5, 1, o);
+    brow(cx+2, cy-10, 3, 0); brow(cx+7, cy-10, 2, 0);
+    P(cx+2, cy-1, '#ff3a78'); P(cx+3, cy-1, '#ff3a78');
+    P(cx+5, cy+1, OUT); P(cx+6, cy+1, OUT); P(cx+7, cy, OUT);
+  }
+  if (o.view === 'front') bookFront(cx, cy, o); else bookSide(cx, cy, o);
+  // tappo metallico
+  const capC = ['#e0e0ec','#c8c8d8','#a0a0b4','#8a8a9a','#6a6a7a','#4a4a5a'];
+  for (let y = cy-16; y <= cy-12; y++) for (let x = cx-4; x <= cx+3; x++) {
+    const edge = x === cx-4 || x === cx+3 || y === cy-16;
+    if (edge && (x === cx-4 || x === cx+3) && y === cy-16) continue;
+    P(x, y, edge ? OUT : (y === cy-15 ? capC[0] : capC[x - (cx-3)]));
+  }
+  // miccia
+  const n = Math.ceil(FUSE.length * o.fuse);
+  for (let i = 0; i < n; i++) P(cx+FUSE[i][0], cy+FUSE[i][1], i % 2 ? '#d8a868' : '#9a6a3a');
+  const tip = n ? [cx+FUSE[n-1][0], cy+FUSE[n-1][1]] : [cx, cy-16];
+  sctx.putImageData(simg, 0, 0);
+  return [tip[0], tip[1], bookPt[0], bookPt[1]];
+}
+
+// sprite scarpa singola (per quando vola via)
+const shoeC = document.createElement('canvas'); shoeC.width = 7; shoeC.height = 5;
+(function () { const c = shoeC.getContext('2d'); for (let j=0;j<5;j++) for (let i=0;i<7;i++) { const ch = SHOE[j][i]; if (ch !== ' ') { c.fillStyle = SHOE_C[ch]; c.fillRect(i, j, 1, 1); } } })();
+
+// ---------- Primitive pixel ----------
+function disc(cx, cy, r, col, cov = 1) {
+  if (r <= 0) return; ctx.fillStyle = col; cx = Math.round(cx); cy = Math.round(cy);
+  const ri = Math.ceil(r);
+  for (let y = -ri; y <= ri; y++) {
+    const q = r*r - y*y; if (q < 0) continue;
+    const hw = Math.sqrt(q), x0 = Math.round(cx-hw), x1 = Math.round(cx+hw);
+    if (cov >= 1) ctx.fillRect(x0, cy+y, x1-x0, 1);
+    else for (let x = x0; x < x1; x++) if (BAYER[((cy+y)&3)*4+(x&3)] < cov) ctx.fillRect(x, cy+y, 1, 1);
+  }
+}
+function ring(cx, cy, rx, ry, col, cov) {
+  ctx.fillStyle = col; const n = Math.ceil(2*Math.PI*Math.max(rx,ry)*1.3);
+  for (let i = 0; i < n; i++) {
+    const a = i / n * 2 * Math.PI, x = Math.round(cx + Math.cos(a)*rx), y = Math.round(cy + Math.sin(a)*ry);
+    if (BAYER[(y&3)*4+(x&3)] < cov) ctx.fillRect(x, y, 1, 1);
+  }
+}
+const easeOutBounce = x => { const n=7.5625, d=2.75;
+  if (x < 1/d) return n*x*x; if (x < 2/d) return n*(x-=1.5/d)*x+0.75;
+  if (x < 2.5/d) return n*(x-=2.25/d)*x+0.9375; return n*(x-=2.625/d)*x+0.984375; };
+
+// ---------- Font bitmap 5x7 ----------
+const FONT = {
+  B:['11110','10001','10001','11110','10001','10001','11110'],
+  U:['10001','10001','10001','10001','10001','10001','01110'],
+  O:['01110','10001','10001','10001','10001','10001','01110'],
+  N:['10001','11001','10101','10011','10001','10001','10001'],
+  '-':['00000','00000','00000','11111','00000','00000','00000'],
+  M:['10001','11011','10101','10101','10001','10001','10001'],
+  A:['01110','10001','10001','11111','10001','10001','10001'],
+  G:['01110','10001','10000','10111','10001','10001','01111'],
+  E:['11111','10000','10000','11110','10000','10000','11111'],
+  S:['01111','10000','10000','01110','00001','00001','11110'],
+};
+
+// ---------- Audio chiptune (WebAudio, attivabile) ----------
+let AC = null, soundOn = false, NB = null, simT = 0;
+const CAP = new URLSearchParams(location.search).has('capture');
+const ac = () => AC || (AC = new (window.AudioContext || window.webkitAudioContext)());
+const SFX = [];
+function tone(f0, f1, dur, type = 'square', vol = 0.06, delay = 0) {
+  if (CAP) { SFX.push(['t', simT + delay, f0, f1, dur, type, vol]); return; }
+  if (!soundOn) return; const a = ac(), t = (CAP ? simT : a.currentTime) + delay;
+  const o = a.createOscillator(), g = a.createGain(); o.type = type;
+  o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(a.destination); o.start(t); o.stop(t + dur + 0.02);
+}
+function noise(dur, vol, f0, f1, delay = 0) {
+  if (CAP) { SFX.push(['n', simT + delay, dur, vol, f0, f1]); return; }
+  if (!soundOn) return; const a = ac();
+  if (!NB) { NB = a.createBuffer(1, a.sampleRate*2, a.sampleRate); const d = NB.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random()*2-1; }
+  const t = (CAP ? simT : a.currentTime) + delay, s = a.createBufferSource(); s.buffer = NB;
+  const fl = a.createBiquadFilter(); fl.type = 'lowpass';
+  fl.frequency.setValueAtTime(f0, t); fl.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  const g = a.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  s.connect(fl).connect(g).connect(a.destination); s.start(t); s.stop(t + dur);
+}
+
+// ---------- Timeline ----------
+const T_ARRIVE = 3.6, T_BLINK = 3.85, T_FLIP = 4.2, T_GLOW = 4.55, T_HUH = 4.85, T_TURN = 5.5, T_SPIRAL = 5.95,
+      T_SCARED = 6.3, T_EXP = 7.7, T_LOGO = T_EXP + 1.0;
+const EX = 160, EY = G - 14, BASE = G + 1;
+let t0, last, fired, debris, smoke, embers, flyShoes, fsparks, pages, lastStep, lastFlash, lastHiss;
+const once = (k, fn) => { if (!fired[k]) { fired[k] = 1; fn(); } };
+const rep = document.getElementById('rep'), snd = document.getElementById('snd');
+function restart() {
+  t0 = last = performance.now(); fired = {}; debris = []; smoke = []; embers = []; flyShoes = []; fsparks = []; pages = [];
+  lastStep = -1; lastFlash = 0; lastHiss = 0; rep.style.visibility = 'hidden';
+}
+rep.onclick = restart;
+snd.onclick = () => { soundOn = !soundOn; snd.textContent = '♪ AUDIO: ' + (soundOn ? 'ON' : 'OFF'); if (soundOn) { ac().resume(); restart(); } };
+addEventListener('keydown', e => { if (e.code === 'Space' || e.code === 'Enter') restart(); });
+
+function bombState(t) {
+  const s = { t, view: 'side', step: -1, bob: 0, sx: 1, sy: 1, jx: 0, jy: 0, flash: 'n', blink: false, scared: false, x: EX,
+              fuse: t < T_SPIRAL ? 1 : Math.max(0, 1 - (t - T_SPIRAL) / (T_EXP - T_SPIRAL)), lit: t >= T_SPIRAL, look: 'down', flip: -1, glow: t >= T_GLOW, spiral: t >= T_SPIRAL };
+  if (t >= T_FLIP && t < T_FLIP + 0.3) s.flip = (t - T_FLIP) / 0.3;
+  if (t >= T_HUH) { s.scared = true; s.look = ''; }
+  if (t < T_ARRIVE) {
+    s.x = -24 + (EX + 24) * (t / T_ARRIVE);
+    s.step = Math.floor(t / 0.13) % 4; s.bob = (s.step & 1) ? -1 : 0;
+    return s;
+  }
+  const ta = t - T_ARRIVE;
+  if (ta < 0.12) { s.sx = 1.1; s.sy = 0.9; }
+  if (t >= T_TURN) {
+    s.view = 'front'; const tt = t - T_TURN;
+    if (tt < 0.08) { s.sx = 1.15; s.sy = 0.86; }
+    else if (tt < 0.32) { s.jy = -Math.round(Math.sin((tt-0.08)/0.24*Math.PI) * 7); s.sx = 0.94; s.sy = 1.07; }
+    else if (tt < 0.42) { s.sx = 1.12; s.sy = 0.88; }
+  }
+  if (t >= T_BLINK && t < T_BLINK + 0.1) s.blink = true;
+  if (t >= T_SCARED) {
+    s.scared = true;
+    const D = T_EXP - T_SCARED, tau = t - T_SCARED, p = tau / D;
+    const phase = 3*tau + 22*tau*tau*tau / (3*D*D);             // frequenza di lampeggio crescente
+    const cnt = Math.floor(phase * 2);
+    s.flashCount = cnt;
+    s.flash = cnt % 2 ? (p > 0.85 ? 'w' : 'r') : 'n';
+    const sc = 1 + 0.3*p*p, wob = Math.sin(t*55) * 0.035 * p;
+    s.sx = sc + wob; s.sy = sc - wob;
+    s.jx = Math.round((Math.random()-0.5) * 4 * p);
+  }
+  return s;
+}
+
+function explode() {
+  noise(1.8, 0.55, 5000, 60); tone(150, 32, 0.7, 'sine', 0.7); tone(95, 28, 1.0, 'triangle', 0.45);
+  const cols = RAMP.n.concat(GOLD, TEAL, ['#ff9a40','#e05a20', OUT, '#ffe060']);
+  for (let i = 0; i < 16; i++) pages.push({ x: EX + (Math.random()-0.5)*16, y: EY, vx: (Math.random()-0.5)*170, vy: -70 - Math.random()*110, ph: Math.random()*6.28, landed: false });
+  for (let i = 0; i < 46; i++) {
+    const a = -Math.PI * (0.05 + 0.9*Math.random()), v = 60 + Math.random()*170;
+    debris.push({ x: EX, y: EY, vx: Math.cos(a)*v, vy: Math.sin(a)*v, c: cols[Math.random()*cols.length|0], s: Math.random() < 0.3 ? 2 : 1, life: 2 + Math.random()*1.5 });
+  }
+  flyShoes.push({ x: EX-9, y: G-4, vx: -55, vy: -230, flip: true, land: 0 }, { x: EX+2, y: G-4, vx: 62, vy: -245, flip: false, land: 0 });
+  for (let i = 0; i < 16; i++) smoke.push({ x: EX + (Math.random()-0.5)*40, y: EY + (Math.random()-0.5)*18, vx: (Math.random()-0.5)*16,
+    vy: -8 - Math.random()*20, r0: 3 + Math.random()*3, r1: 9 + Math.random()*8, age: -0.25 - Math.random()*0.2, life: 1.6 + Math.random()*1.2 });
+  for (let i = 0; i < 26; i++) embers.push({ x: EX + (Math.random()-0.5)*30, y: EY + (Math.random()-0.5)*16, vx: (Math.random()-0.5)*40,
+    vy: -20 - Math.random()*50, life: 0.8 + Math.random()*1.6 });
+}
+
+function update(t, dt) {
+  // eventi sonori durante la camminata e il countdown
+  if (t < T_ARRIVE) { const st = Math.floor(t / 0.13) % 4; if (st !== lastStep && (st === 0 || st === 2)) tone(190, 90, 0.05, 'square', 0.04); lastStep = st; }
+  if (t >= T_SPIRAL && t < T_EXP && t - lastHiss > 0.09) { lastHiss = t; noise(0.06, 0.012, 7000, 3500); }
+  if (t >= T_FLIP) once('flip', () => { noise(0.14, 0.06, 4000, 1200); tone(1200, 1600, 0.05, 'triangle', 0.03, 0.08); });
+  if (t >= T_GLOW) once('glow', () => { tone(220, 880, 0.55, 'triangle', 0.06); tone(330, 1320, 0.5, 'sine', 0.04, 0.06); tone(990, 495, 0.4, 'sine', 0.03, 0.3); });
+  if (t >= T_HUH) once('huh', () => tone(500, 900, 0.12, 'square', 0.05));
+  if (t >= T_TURN) once('turn', () => tone(300, 760, 0.12, 'square', 0.05));
+  if (t >= T_SPIRAL) once('ignite', () => { noise(0.25, 0.12, 6000, 1500); tone(180, 900, 0.12, 'square', 0.04); });
+  if (t >= T_SPIRAL) once('spiral', () => { for (let i = 0; i < 8; i++) tone(i % 2 ? 950 : 640, i % 2 ? 700 : 900, 0.07, 'square', 0.04, i * 0.06); });
+  if (t >= T_SCARED) once('scared', () => { tone(880, 1320, 0.07, 'square', 0.05); tone(880, 1320, 0.07, 'square', 0.05, 0.1); });
+  if (t >= T_EXP) once('exp', explode);
+  if (t >= T_LOGO + 2.6) rep.style.visibility = 'visible';
+  // scintille della miccia
+  if (t >= T_SPIRAL && t < T_EXP && Math.random() < 0.5) fsparks.push({ x: 0, y: 0, vx: (Math.random()-0.5)*60, vy: -20 - Math.random()*50, life: 0.25, fresh: true });
+  for (const p of fsparks) { p.x += p.vx*dt; p.y += p.vy*dt; p.vy += 120*dt; p.life -= dt; }
+  fsparks = fsparks.filter(p => p.life > 0);
+  // particelle dell'esplosione
+  for (const p of debris) {
+    p.vy += 320*dt; p.x += p.vx*dt; p.y += p.vy*dt; p.life -= dt;
+    if (p.y > H + 40) { p.y = H + 40; p.vy *= -0.35; p.vx *= 0.6; if (Math.abs(p.vy) < 12) p.vy = 0; }
+  }
+  debris = debris.filter(p => p.life > 0);
+  for (const s of flyShoes) {
+    if (s.land > 2) continue;
+    s.vy += 420*dt; s.x += s.vx*dt; s.y += s.vy*dt;
+    if (s.y > H + 40) { s.y = H + 40; if (Math.abs(s.vy) > 40) tone(220, 110, 0.06, 'square', 0.05); s.vy *= -0.3; s.vx *= 0.5; s.land++; if (s.land > 2) s.vy = 0; }
+  }
+  for (const p of pages) {
+    if (p.landed) continue;
+    p.vy = Math.min(p.vy + 90*dt, 22); p.vx *= 0.97;
+    p.x += (p.vx + Math.sin(t*5 + p.ph) * 22) * dt; p.y += p.vy * dt;
+    if (p.y > H + 10) p.landed = true;
+  }
+  for (const s of smoke) { s.age += dt; if (s.age > 0) { s.x += s.vx*dt; s.y += s.vy*dt; s.vx *= 0.98; } }
+  smoke = smoke.filter(s => s.age < s.life);
+  for (const e of embers) { e.x += e.vx*dt; e.y += e.vy*dt; e.vx *= 0.97; e.vy += 10*dt; e.life -= dt; }
+  embers = embers.filter(e => e.life > 0);
+}
+
+function drawBomb(s, t) {
+  const tip = renderBomb(s);
+  const w = Math.round(48*s.sx), h = Math.round(48*s.sy);
+  const dx = Math.round(s.x - 24*s.sx + s.jx), dy = Math.round(BASE - 41*s.sy + s.jy);
+  ctx.drawImage(spr, dx, dy, w, h);
+  return [dx + (tip[0] + 0.5) * w / 48, dy + (tip[1] + 0.5) * h / 48, dx + (tip[2] + 0.5) * w / 48, dy + (tip[3] + 0.5) * h / 48];
+}
+
+function drawSpark(px, py, big) {
+  const n = big ? 16 : 10;
+  for (let i = 0; i < n; i++) {
+    const a = Math.random()*6.283, d = Math.random()*(big ? 4.5 : 3);
+    ctx.fillStyle = d < 1.2 ? '#ffffff' : d < 2.4 ? '#fff060' : '#ff8a20';
+    ctx.fillRect(Math.round(px + Math.cos(a)*d), Math.round(py + Math.sin(a)*d), 1, 1);
+  }
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(Math.round(px), Math.round(py), 1, 1);
+}
+
+const BGLY = { '?': ['111','001','011','000','010'], '!': ['010','010','010','000','010'] };
+function drawBubble(x, y, str) {
+  const w = str.length * 8 + 2, h = 14;
+  ctx.fillStyle = OUT; ctx.fillRect(x-1, y, w+2, h); ctx.fillRect(x, y-1, w, h+2); ctx.fillRect(x+1, y+h, 3, 3);
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(x, y, w, h); ctx.fillRect(x+2, y+h, 1, 1);
+  for (let i = 0; i < str.length; i++) {
+    const g = BGLY[str[i]];
+    for (let r = 0; r < 5; r++) for (let c = 0; c < 3; c++) if (g[r][c] === '1') {
+      ctx.fillStyle = str[i] === '?' ? '#7a30d0' : '#e02838'; ctx.fillRect(x + 2 + i*8 + c*2, y + 2 + r*2, 2, 2);
+    }
+  }
+}
+function drawGlow(bx, by, front, t) {           // luce strana che esce dal libro
+  const cols = ['#c040ff', '#60fff0', '#ffffff', '#ff80e0'];
+  for (let i = 0; i < 14; i++) {
+    const a = front ? -Math.PI/2 + (Math.random()-0.5)*1.5 : Math.PI + 0.35 + (Math.random()-0.5)*1.1;
+    const d = 2 + Math.random() * (front ? 16 : 11);
+    ctx.fillStyle = cols[Math.random()*cols.length|0];
+    ctx.fillRect(Math.round(bx + Math.cos(a)*d), Math.round(by + Math.sin(a)*d), 1, 1);
+  }
+}
+
+function drawExplosion(te) {
+  // fireball a strati
+  if (te < 1.2) {
+    const R = 46 * (1 - Math.exp(-te * 11));
+    const layers = [[1.0,'#7a1828'],[0.84,'#d8401c'],[0.66,'#ff8a24'],[0.46,'#ffe060'],[0.24,'#ffffff']];
+    for (const [f, col] of layers) {
+      const k = 1.1 + (1 - f) * 3.2, shrink = te < 0.28 ? 1 : Math.max(0, 1 - (te - 0.28) * k);
+      const r = R * f * shrink; if (r < 0.5) continue;
+      const jit = (Math.random() - 0.5) * 2;
+      disc(EX, EY, r + 2 + jit, col, 0.5);
+      disc(EX, EY, r + jit, col);
+    }
+  }
+  // onda d'urto
+  if (te < 0.55) {
+    const c = 1 - te / 0.55;
+    ring(EX, EY, 12 + 330*te, 12 + 330*te, te < 0.15 ? '#ffffff' : '#ffe8a0', c);
+    ring(EX, EY, 13 + 330*te, 13 + 330*te, '#ffffff', c * 0.5);
+  }
+}
+
+// ---------- Logo ----------
+function drawWord(word, x0, y0, s, adv, ramp, t, tStart, idxBase) {
+  const shineT = T_LOGO + 2.1, sweep = t > shineT ? ((t - shineT) % 3) * 260 - 30 : -999;
+  for (let i = 0; i < word.length; i++) {
+    const ts = tStart + (idxBase + i) * 0.07, p = (t - ts) / 0.5;
+    if (p < 0) continue;
+    if (p > 0.36) once('L' + (idxBase + i), () => tone(523 * Math.pow(2, (idxBase + i) / 12), 523 * Math.pow(2, (idxBase + i) / 12), 0.05, 'square', 0.035));
+    const yo = Math.round(-(1 - easeOutBounce(Math.min(1, p))) * 80);
+    const g = FONT[word[i]], gx = x0 + i*adv, gy = y0 + yo;
+    for (let pass = 0; pass < 3; pass++) for (let r = 0; r < 7; r++) for (let c = 0; c < 5; c++) {
+      if (g[r][c] !== '1') continue;
+      const bx = gx + c*s, by = gy + r*s;
+      if (pass === 0) { ctx.fillStyle = '#0a0818'; ctx.fillRect(bx+2, by+2, s, s); }
+      else if (pass === 1) { ctx.fillStyle = OUT; ctx.fillRect(bx-1, by-1, s+2, s+2); }
+      else {
+        const sh = bx + by - sweep;
+        ctx.fillStyle = (sh >= 0 && sh < 6) ? '#ffffff' : ramp[Math.floor(r * ramp.length / 7)];
+        ctx.fillRect(bx, by, s, s);
+        if (r === 0 || g[r-1][c] !== '1') { ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.fillRect(bx, by, s, 1); }
+      }
+    }
+  }
+}
+function drawLogo(t) {
+  if (t < T_LOGO) return;
+  drawWord('BUON-OMBA', 80, 68, 3, 18, ['#fff4b0','#ffd848','#ffa830','#ff7a20','#e04818'], t, T_LOGO, 0);
+  drawWord('GAMES', 131, 100, 2, 12, ['#ffffff','#b8ecff','#70c4ff','#3a84e0'], t, T_LOGO + 0.2, 9);
+  if (t > T_LOGO + 1.55) once('jingle2', () => [523, 659, 784, 1047].forEach((f, i) => tone(f, f, 0.14, 'square', 0.05, i * 0.09)));
+}
+
+// ---------- Loop principale ----------
+function draw(t) {
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+  ctx.save();
+  const te = t - T_EXP;
+  if (te > 0 && te < 0.8) { const a = 4 * (1 - te / 0.8); ctx.translate(Math.round((Math.random()-0.5)*2*a), Math.round((Math.random()-0.5)*2*a)); }
+
+  if (te < 0) {
+    const s = bombState(t);
+    if (s.flashCount !== undefined && s.flashCount !== lastFlash) { lastFlash = s.flashCount; if (s.flash !== 'n') tone(1050, 1050, 0.035, 'square', 0.03); }
+    const tip = drawBomb(s, t);
+    if (s.glow) drawGlow(tip[2], tip[3], s.view === 'front', t);
+    if (s.lit) {
+      drawSpark(tip[0], tip[1], t > T_SCARED);
+      if (t < T_SPIRAL + 0.15) { disc(tip[0], tip[1], 4 - (t - T_SPIRAL) * 16, '#fff060'); disc(tip[0], tip[1], 2, '#ffffff'); }   // "fiammata" d'accensione
+    }
+    for (const p of fsparks) {
+      if (p.fresh) { p.x = tip[0]; p.y = tip[1]; p.fresh = false; }
+      ctx.fillStyle = p.life > 0.15 ? '#fff060' : '#ff8a20'; ctx.fillRect(Math.round(p.x), Math.round(p.y), 1, 1);
+    }
+    if (t > T_HUH && t < T_TURN) drawBubble(Math.round(s.x) + 12, G - 62 - (t < T_HUH + 0.08 ? 3 : 0), '?');
+    if (t > T_SPIRAL && t < T_SPIRAL + 0.9) drawBubble(Math.round(s.x) + 12, G - 66 - (t < T_SPIRAL + 0.08 ? 3 : 0), '?!');
+  } else {
+    for (const s of smoke) if (s.age > 0) {
+      const p = s.age / s.life, r = s.r0 + (s.r1 - s.r0) * Math.sqrt(p), cov = 1 - p;
+      disc(s.x, s.y, r, '#3a3448', cov);
+      disc(s.x - r*0.25, s.y - r*0.25, r*0.65, '#6a6280', cov);
+      disc(s.x - r*0.4, s.y - r*0.4, r*0.3, '#9a92b0', cov * 0.8);
+    }
+    drawExplosion(te);
+    for (const p of debris) { if (p.life < 0.5 && Math.floor(p.life * 20) % 2) continue; ctx.fillStyle = p.c; ctx.fillRect(Math.round(p.x), Math.round(p.y) - p.s + 1, p.s, p.s); }
+    for (const e of embers) { if (Math.random() < 0.2) continue; ctx.fillStyle = e.life > 0.6 ? '#ffe060' : '#ff6a20'; ctx.fillRect(Math.round(e.x), Math.round(e.y), 1, 1); }
+    for (const p of pages) {
+      const x = Math.round(p.x), y = Math.round(p.y);
+      if (p.landed) continue;
+      const open = Math.floor(t*8 + p.ph) % 2;
+      ctx.fillStyle = OUT; ctx.fillRect(x-1, y-1, open ? 6 : 3, 5);
+      ctx.fillStyle = PAGE; ctx.fillRect(x, y, open ? 4 : 1, 3);
+      if (open) { ctx.fillStyle = INK; ctx.fillRect(x+1, y+1, 2, 1); }
+    }
+    for (const s of flyShoes) {
+      ctx.save(); ctx.translate(Math.round(s.x) + (s.flip ? 7 : 0), Math.round(s.y)); if (s.flip) ctx.scale(-1, 1);
+      ctx.drawImage(shoeC, 0, 0); ctx.restore();
+    }
+  }
+  ctx.restore();
+  // flash a tutto schermo
+  if (te >= 0 && te < 0.06) { ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H); }
+  else if (te >= 0.06 && te < 0.16) { ctx.globalAlpha = 0.5; ctx.fillStyle = '#fff0a0'; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
+  drawLogo(t);
+}
+
+function frame(now) {
+  const t = (now - t0) / 1000, dt = Math.min(0.05, (now - last) / 1000); last = now;
+  update(t, dt); draw(t);
+  requestAnimationFrame(frame);
+}
+restart();
+// ?t=5.2 congela l'animazione a quel secondo (utile per anteprime/screenshot)
+const FREEZE = parseFloat(new URLSearchParams(location.search).get('t'));
+if (new URLSearchParams(location.search).has('loop')) {   // ?loop: le pagine che cadono in loop, scritta ferma (9 s)
+  const FPS = 30, L = 9, frames = [];
+  let seed = 7; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const pp = [];
+  for (let i = 0; i < 16; i++) pp.push({ x0: 10 + rnd() * 300, y0: rnd() * 200, k: rnd() < 0.75 ? 1 : 2, ph: rnd() * 6.28, sw: 6 + (rnd() * 3 | 0) });
+  soundOn = false; fired = {}; for (let n = 0; n < 40; n++) fired['L' + n] = 1; fired.jingle2 = 1;
+  for (let i = 0; i < FPS * L; i++) {
+    const tau = i / FPS, t = 13.0 + tau;
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+    for (const p of pp) {
+      const y = Math.round(((p.y0 + p.k * 200 * tau / L) % 200) - 10);
+      const x = Math.round(p.x0 + Math.sin(2 * Math.PI * p.sw * tau / L + p.ph) * 4.5);
+      const open = Math.floor(t * 8 + p.ph) % 2;
+      ctx.fillStyle = OUT; ctx.fillRect(x-1, y-1, open ? 6 : 3, 5);
+      ctx.fillStyle = PAGE; ctx.fillRect(x, y, open ? 4 : 1, 3);
+      if (open) { ctx.fillStyle = INK; ctx.fillRect(x+1, y+1, 2, 1); }
+    }
+    drawLogo(t);
+    frames.push(cv.toDataURL('image/png'));
+  }
+  const pre = document.createElement('pre'); pre.id = 'out'; pre.textContent = JSON.stringify({ frames });
+  document.body.appendChild(pre);
+} else if (CAP) {             // ?capture: genera tutti i fotogrammi + elenco eventi audio (per il video)
+  const FPS = 60, DUR = 13, frames = [];
+  soundOn = true;
+  for (let i = 0; i < FPS * DUR; i++) { simT = i / FPS; update(simT, 1 / FPS); draw(simT); frames.push(cv.toDataURL('image/png')); }
+  const pre = document.createElement('pre'); pre.id = 'out'; pre.textContent = JSON.stringify({ frames, sfx: SFX });
+  document.body.appendChild(pre);
+} else if (FREEZE >= 0) { for (let tt = 0; tt < FREEZE; tt += 1/60) update(tt, 1/60); draw(FREEZE); }
+else requestAnimationFrame(frame);
+</script>
+</body>
+</html>
