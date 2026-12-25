@@ -2,7 +2,7 @@
 <html lang="it">
 <head>
 <meta charset="utf-8">
-<title>Buon-Omba Games — Intro</title>
+<title>Buon-Omba Tools and Games — Intro</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
   html,body{margin:0;height:100%;background:#07051a;overflow:hidden}
@@ -216,6 +216,10 @@ const easeOutBounce = x => { const n=7.5625, d=2.75;
 
 // ---------- Font bitmap 5x7 ----------
 const FONT = {
+  T:['11111','00100','00100','00100','00100','00100','00100'],
+  L:['10000','10000','10000','10000','10000','10000','11111'],
+  D:['11110','10001','10001','10001','10001','10001','11110'],
+  ' ':['00000','00000','00000','00000','00000','00000','00000'],
   B:['11110','10001','10001','11110','10001','10001','11110'],
   U:['10001','10001','10001','10001','10001','10001','01110'],
   O:['01110','10001','10001','10001','10001','10001','01110'],
@@ -417,7 +421,7 @@ function drawWord(word, x0, y0, s, adv, ramp, t, tStart, idxBase) {
 function drawLogo(t) {
   if (t < T_LOGO) return;
   drawWord('BUON-OMBA', 80, 34, 3, 18, ['#fff4b0','#ffd848','#ffa830','#ff7a20','#e04818'], t, T_LOGO, 0);
-  drawWord('GAMES', 131, 66, 2, 12, ['#ffffff','#b8ecff','#70c4ff','#3a84e0'], t, T_LOGO + 0.2, 9);
+  drawWord('TOOLS AND GAMES', 71, 66, 2, 12, ['#ffffff','#b8ecff','#70c4ff','#3a84e0'], t, T_LOGO + 0.2, 9);
   if (t > T_LOGO + 1.55) once('jingle2', () => [523, 659, 784, 1047].forEach((f, i) => tone(f, f, 0.14, 'square', 0.05, i * 0.09)));
 }
 

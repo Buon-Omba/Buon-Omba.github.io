@@ -28,3 +28,4 @@ h3{margin:4px 0;font-size:1.15rem}
 .pulsante.secondario{background:transparent;color:var(--testo);border-color:transparent;box-shadow:0 0 0 2px var(--bordo)}
 .pulsante:hover,.pulsante:focus-visible{filter:brightness(1.15);outline:2px solid var(--cielo);outline-offset:3px}
 footer{text-align:center;padding:48px 20px}
+.presto{display:inline-block;margin-left:6px;padding:1px 7px;font-size:.7rem;vertical-align:middle;white-space:nowrap;background:var(--fuoco);color:#1b0900}
