@@ -3,7 +3,7 @@
 html{scroll-behavior:smooth}
 body{margin:0;background:var(--fondo);color:var(--testo);font:16px/1.55 system-ui,sans-serif}
 header{text-align:center;padding:0 20px 40px;background:#000}
-header video{display:block;width:min(100%,720px);margin:0 auto;aspect-ratio:16/9}
+header .logo{display:block;width:min(100%,720px);height:auto;margin:0 auto;image-rendering:pixelated}
 h1,h2,h3,.tipo,nav a,.pulsante{font-family:ui-monospace,"Cascadia Mono",Menlo,Consolas,monospace}
 h1{margin:0;font-size:clamp(1.6rem,5vw,2.6rem);color:var(--oro);text-shadow:3px 3px 0 var(--fuoco)}
 h1 span{display:block;font-size:.62em;color:var(--cielo);text-shadow:2px 2px 0 #1d2d6b}

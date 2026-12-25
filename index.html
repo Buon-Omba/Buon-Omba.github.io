@@ -9,7 +9,10 @@
 </head>
 <body>
 <header>
-  <video src="img/logo.mp4" poster="img/logo.jpg" autoplay muted playsinline aria-label="Animazione del logo Buon-Omba"></video>
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="img/logo.jpg">
+    <img class="logo" src="img/logo.gif" width="640" height="360" alt="Animazione del logo Buon-Omba">
+  </picture>
   <h1>Buon-Omba's <span>Tools and Games</span></h1>
   <p>Giochi, app e piccoli strumenti. Si scaricano da GitHub.</p>
   <nav><a href="#giochi">Giochi</a><a href="#app">App</a><a href="#strumenti">Strumenti</a></nav>
@@ -27,8 +30,8 @@
           <div class="pulsanti"><a class="pulsante" href="https://github.com/Buon-Omba/PontecorvoSimulator/releases">Scarica</a><a class="pulsante secondario" href="https://buon-omba.github.io/PontecorvoSimulatorSito/">Sito del gioco</a></div>
         </div>
       </article>
-      <article class="carta icona">
-        <div class="figura"><img src="img/schiaccianoci.png" alt="Schiaccianoci Match 3" loading="lazy"></div>
+      <article class="carta telefono">
+        <div class="figura"><img src="img/schiaccianoci.jpg" alt="Un livello di Schiaccianoci Match 3" loading="lazy"></div>
         <div class="corpo">
           <p class="tipo">Gioco · Android 8.0+</p>
           <h3>Schiaccianoci Match 3</h3>
@@ -36,7 +39,8 @@
           <div class="pulsanti"><a class="pulsante" href="https://github.com/Buon-Omba/SchiaccianociMatch3/releases">Scarica</a></div>
         </div>
       </article>
-      <article class="carta ">
+      <article class="carta icona">
+        <div class="figura"><img src="img/gt4.jpg" alt="GT4 in corsa su Android con i comandi a schermo" loading="lazy"></div>
         <div class="corpo">
           <p class="tipo">Gioco · Android</p>
           <h3>GT4 Recomp Android <span class="presto">Beta</span></h3>
@@ -45,6 +49,7 @@
         </div>
       </article>
       <article class="carta ">
+        <div class="figura"><img src="img/alle-sorgenti.jpg" alt="Una strada tra le case nella pista Alle sorgenti" loading="lazy"></div>
         <div class="corpo">
           <p class="tipo">Pista · Assetto Corsa</p>
           <h3>Ciociaria Tracks: Alle Sorgenti</h3>
@@ -53,6 +58,7 @@
         </div>
       </article>
       <article class="carta ">
+        <div class="figura"><img src="img/tracciolino.jpg" alt="Il Tracciolino visto dall’alto, lungo il fiume" loading="lazy"></div>
         <div class="corpo">
           <p class="tipo">Pista · Assetto Corsa</p>
           <h3>Ciociaria Tracks: Tracciolino</h3>
